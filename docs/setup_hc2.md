@@ -169,3 +169,83 @@ chmod 600 /etc/restic.env
 get me an older version 1.7 vs 1.9 but it comes with all the dependencies to access the hardware and with a service that is started by default.
 
 apt-get -y install prometheus-node-exporter
+
+# install smb server and allow public passwordless access
+```bash
+apt install -y samba
+
+chmod 777 /mnt/nfs_share
+
+# replace marked sections in smb.conf (idempotent)
+sed -i '/# BEGIN myhomelab smb global/,/# END myhomelab smb global/d' /etc/samba/smb.conf
+sed -i '/# BEGIN myhomelab smb nfs_share/,/# END myhomelab smb nfs_share/d' /etc/samba/smb.conf
+
+sed -i '/^\[global\]/r /dev/stdin' /etc/samba/smb.conf <<'EOF'
+# BEGIN myhomelab smb global
+   map to guest = Bad User
+# END myhomelab smb global
+EOF
+
+cat >> /etc/samba/smb.conf <<'EOF'
+
+# BEGIN myhomelab smb nfs_share
+[nfs_share]
+   path = /mnt/nfs_share
+   browseable = yes
+   read only = no
+   guest ok = yes
+   force user = root
+   create mask = 0666
+   directory mask = 0777
+# END myhomelab smb nfs_share
+EOF
+
+testparm -s
+systemctl restart smbd
+systemctl enable smbd
+```
+mount with
+`sudo mount -t cifs //192.168.0.238/nfs_share /mnt/smb_client -o guest,vers=3.0`
+
+Windows blocks guest SMB by default (Win10/11) — you get a user/password prompt even though the server allows guests.
+
+**Windows 11 24H2:** may show *Systemfehler 3227320323* / *unautorisierter Gastzugang blockiert* — 24H2 requires SMB signing and blocks guest logons by default ([Microsoft](https://techcommunity.microsoft.com/blog/filecab/accessing-a-third-party-nas-with-smb-in-windows-11-24h2-may-fail/4154300)).
+
+Fix on Windows (Admin PowerShell — both settings are often needed on 24H2):
+```powershell
+Set-SmbClientConfiguration -RequireSecuritySignature $false
+Set-SmbClientConfiguration -EnableInsecureGuestLogons $true
+```
+Verify: `Get-SmbClientConfiguration | Select-Object RequireSecuritySignature, EnableInsecureGuestLogons` → both should be `False` / `True`. Reboot if it still fails.
+
+Or via Group Policy (`gpedit.msc`):
+- Computer Configuration → Administrative Templates → Network → Lanman Workstation → **Enable insecure guest logins** = Enabled
+- Computer Configuration → Windows Settings → Security Settings → Local Policies → Security Options → **Microsoft network client: Digitally sign communications (always)** = Disabled
+
+Registry only (if PowerShell unavailable): `AllowInsecureGuestAuth` = 1 and `RequireSecuritySignature` = 0 under `HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters`
+
+Then connect to `\\192.168.0.238\nfs_share` (or try user `guest` with empty password).
+
+Clear cached credentials if it still fails: `net use * /delete`
+
+**Recommended for 24H2** — use a real Samba user instead of guest (no insecure client settings needed):
+```bash
+useradd -M -s /usr/sbin/nologin smbuser
+smbpasswd -a smbuser
+```
+Replace the nfs_share section with:
+```ini
+# BEGIN myhomelab smb nfs_share
+[nfs_share]
+   path = /mnt/nfs_share
+   browseable = yes
+   read only = no
+   valid users = smbuser
+   force user = root
+   create mask = 0666
+   directory mask = 0777
+# END myhomelab smb nfs_share
+```
+Connect from Windows with `smbuser` and the password set via `smbpasswd`.
+
+
