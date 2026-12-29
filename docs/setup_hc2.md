@@ -92,7 +92,11 @@ sudo hdparm -S 60 /dev/sda
 # setup sync job
 Mount second drive
 ```bash
-apt install restic
+# install rustic (not in apt, take the armv7 binary from the github release)
+RUSTIC_VERSION=v0.12.1
+wget -O- https://github.com/rustic-rs/rustic/releases/download/$RUSTIC_VERSION/rustic-$RUSTIC_VERSION-armv7-unknown-linux-gnueabihf.tar.gz \
+  | sudo tar -xz -C /usr/local/bin rustic
+rustic --version
 # install ntfs driver if needed
 sudo apt install ntfs-3g -y
 mkdir /mnt/backup
