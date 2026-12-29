@@ -71,7 +71,9 @@ echo "HDD setup complete! Mounted at $MOUNT_POINT and set to auto-mount on boot.
 ```bash
 apt install -y nfs-kernel-server
 chmod 777 /mnt/nfs_share
-echo "/mnt/nfs_share 192.168.0.0/16(rw,sync,no_subtree_check,no_root_squash)" >> /etc/exports
+tee /etc/exports.d/nfs_share.exports > /dev/null <<EOF
+/mnt/nfs_share 192.168.0.0/16(rw,sync,no_subtree_check,no_root_squash)
+EOF
 exportfs -ra
 systemctl restart nfs-kernel-server
 ```
