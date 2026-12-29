@@ -107,10 +107,10 @@ The second approch is to have a service that activated the backup script, every 
 sudo tee /usr/local/bin/backup_rsync.sh > /dev/null <<EOF
 #!/bin/bash
 echo none >/sys/class/leds/blue\:heartbeat/trigger
-echo 255 > /sys/class/leds/blue\:heartbeat/brightness 
+echo 255 > /sys/class/leds/blue\:heartbeat/brightness
 rustic copy
 umount /mnt/backup
-echo heartbeat > /sys/class/leds/blue\:heartbeat/trigger 
+echo heartbeat > /sys/class/leds/blue\:heartbeat/trigger
 EOF
 
 sudo chmod +x /usr/local/bin/backup_rsync.sh
@@ -144,7 +144,7 @@ After=mnt-backup.mount
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/backup_rsync.sh 
+ExecStart=/usr/local/bin/backup_rsync.sh
 EnvironmentFile=/etc/restic.env
 
 [Install]
@@ -249,3 +249,46 @@ Replace the nfs_share section with:
 Connect from Windows with `smbuser` and the password set via `smbpasswd`.
 
 
+# setup syncthing and share folder, print device ID on terminal
+apt install -y apt-transport-https ca-certificates curl
+
+# official syncthing repo (stable-v2 channel — v2.x; ubuntu package is v1.x)
+mkdir -p /etc/apt/keyrings
+curl -L -o /etc/apt/keyrings/syncthing-archive-keyring.gpg https://syncthing.net/release-key.gpg
+tee /etc/apt/sources.list.d/syncthing.list > /dev/null <<EOF
+deb [signed-by=/etc/apt/keyrings/syncthing-archive-keyring.gpg] https://apt.syncthing.net/ syncthing stable-v2
+EOF
+# prefer syncthing repo over ubuntu's older package
+tee /etc/apt/preferences.d/syncthing.pref > /dev/null <<EOF
+Package: *
+Pin: origin apt.syncthing.net
+Pin-Priority: 990
+EOF
+
+apt update
+apt install -y syncthing
+
+systemctl enable --now syncthing@root
+
+# wait until syncthing creates config and the API is up
+for i in $(seq 1 30); do
+  syncthing cli show system >/dev/null 2>&1 && break
+  sleep 1
+done
+
+syncthing cli config gui raw-address set 0.0.0.0:8384
+syncthing cli config gui raw-use-tls set true
+SYNCTHING_GUI_PASSWORD=$(openssl rand -base64 24)
+syncthing cli config gui user set admin
+syncthing cli config gui password set "$SYNCTHING_GUI_PASSWORD"
+echo "Syncthing GUI user: admin"
+echo "Syncthing GUI password: $SYNCTHING_GUI_PASSWORD"
+syncthing cli config folders default delete 2>/dev/null || true
+syncthing cli config folders add --id nfs-share --path /mnt/nfs_share --label nfs_share
+
+echo "Syncthing device ID:"
+syncthing --device-id
+
+systemctl restart syncthing@root
+```
+web UI at `https://192.168.0.238:8384` (user `admin`, password printed above) — add remote devices there, or share the device ID below when pairing from another machine.
