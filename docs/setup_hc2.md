@@ -101,8 +101,21 @@ rustic --version
 sudo apt install ntfs-3g -y
 mkdir /mnt/backup
 mount /dev/sdb1 /mnt/backup
-# init the disk from the backup
-rustic copy /mnt/backup/ /mnt/nfs_share/
+# rustic config: repo on the backup disk, source is the plain nfs_share directory
+sudo mkdir -p /etc/rustic
+sudo tee /etc/rustic/rustic.toml > /dev/null <<'EOF'
+[repository]
+repository = "/mnt/backup/Backup/2026-NAS"
+password = "password"
+
+[[backup.snapshots]]
+sources = ["/mnt/nfs_share"]
+EOF
+sudo chmod 600 /etc/rustic/rustic.toml
+# create the repo on the backup disk (only once)
+rustic init
+# first backup
+rustic backup
 ```
 This lets the usb disk running all the time. and i could not switch it off because of the limited usb scic driver.
 
@@ -112,7 +125,7 @@ sudo tee /usr/local/bin/backup_rsync.sh > /dev/null <<EOF
 #!/bin/bash
 echo none >/sys/class/leds/blue\:heartbeat/trigger
 echo 255 > /sys/class/leds/blue\:heartbeat/brightness
-rustic copy
+rustic backup
 umount /mnt/backup
 echo heartbeat > /sys/class/leds/blue\:heartbeat/trigger
 EOF
@@ -149,7 +162,6 @@ After=mnt-backup.mount
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/backup_rsync.sh
-EnvironmentFile=/etc/restic.env
 
 [Install]
 WantedBy=mnt-backup.mount
@@ -158,16 +170,7 @@ EOF
 sudo systemctl enable auto-usb-backup.service
 sudo systemctl start auto-usb-backup.service
 ```
-Store passwords in env file
-```bash
-sudo tee /etc/restic.env > /dev/null <<EOF
-RESTIC_FROM_PASSWORD password
-RESTIC_FROM_REPOSITORY /mnt/nfs_share/
-RESTIC_REPOSITORY /mnt/backup/
-RESTIC_PASSWORD password
-EOF
-chmod 600 /etc/restic.env
-```
+Repository and password come from `/etc/rustic/rustic.toml` (see above), no env file needed.
 
 # install node exporter
 get me an older version 1.7 vs 1.9 but it comes with all the dependencies to access the hardware and with a service that is started by default.
